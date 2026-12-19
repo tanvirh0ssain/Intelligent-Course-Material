@@ -123,7 +123,8 @@ class AuthAndAccessIntegrationTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
         mockMvc.perform(get("/api/documents").header("Authorization", bearer(studentToken)))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(0));
 
         String adminToken = login("admin01", "Admin@123");
         mockMvc.perform(get("/api/admin/users").header("Authorization", bearer(adminToken)))
@@ -168,6 +169,8 @@ class AuthAndAccessIntegrationTest {
         String instructor2Token = login("instructor02", "Instructor@123");
         String adminToken = login("admin01", "Admin@123");
         String studentToken = login("student01", "Student@123");
+        createUser("student02", "Priya Nair", UserRole.STUDENT);
+        String student2Token = login("student02", "Student@123");
 
         byte[] notes = "Threads share the address space of their process. Use a mutex to protect shared data."
                 .getBytes(StandardCharsets.UTF_8);
@@ -214,8 +217,41 @@ class AuthAndAccessIntegrationTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_FILE_CONTENT"));
 
+        byte[] studentNotes = ("Student seminar notes on balanced binary search trees and AVL rotations. "
+                + "Use single and double rotations to keep tree height logarithmic.")
+                .getBytes(StandardCharsets.UTF_8);
+        MockMultipartFile studentFile = new MockMultipartFile(
+                "file", "student-avl-notes.txt", "text/plain", studentNotes);
+        MvcResult studentUploadResult = mockMvc.perform(multipart("/api/documents")
+                        .file(studentFile)
+                        .param("title", "Student AVL Notes")
+                        .param("categoryId", category.getId().toString())
+                        .param("tags", "Student, Review")
+                        .header("Authorization", bearer(studentToken)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("READY"))
+                .andExpect(jsonPath("$.uploadedBy").value(student.getId()))
+                .andExpect(jsonPath("$.tags").value("student,review"))
+                .andReturn();
+        long studentDocumentId = objectMapper.readTree(
+                studentUploadResult.getResponse().getContentAsString()).get("id").asLong();
+
+        mockMvc.perform(get("/api/documents").header("Authorization", bearer(studentToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(studentDocumentId));
+        mockMvc.perform(get("/api/documents").param("tag", "student")
+                        .header("Authorization", bearer(studentToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(1));
+        mockMvc.perform(get("/api/documents").param("keyword", "Week 3")
+                        .header("Authorization", bearer(studentToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(0));
+
         mockMvc.perform(get("/api/documents/{id}", documentId).header("Authorization", bearer(instructor2Token)))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.uploadedBy").value(instructor.getId()));
         mockMvc.perform(delete("/api/documents/{id}", documentId).header("Authorization", bearer(instructor2Token)))
                 .andExpect(status().isForbidden());
         mockMvc.perform(get("/api/documents").header("Authorization", bearer(instructor2Token)))
@@ -224,6 +260,22 @@ class AuthAndAccessIntegrationTest {
         mockMvc.perform(get("/api/documents").header("Authorization", bearer(instructorToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(1));
+        mockMvc.perform(get("/api/documents").header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(2));
+        mockMvc.perform(get("/api/documents").param("mine", "true")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(0));
+
+        mockMvc.perform(get("/api/documents/{id}", documentId).header("Authorization", bearer(studentToken)))
+                .andExpect(status().isOk());
+        mockMvc.perform(delete("/api/documents/{id}", documentId).header("Authorization", bearer(studentToken)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/documents/{id}", studentDocumentId).header("Authorization", bearer(student2Token)))
+                .andExpect(status().isOk());
+        mockMvc.perform(delete("/api/documents/{id}", studentDocumentId).header("Authorization", bearer(student2Token)))
+                .andExpect(status().isForbidden());
         mockMvc.perform(get("/api/documents").param("tag", "review")
                         .header("Authorization", bearer(instructorToken)))
                 .andExpect(status().isOk())
@@ -238,6 +290,20 @@ class AuthAndAccessIntegrationTest {
                 .andExpect(status().isOk());
         mockMvc.perform(get("/api/documents/{id}", documentId)
                         .header("Authorization", bearer(instructorToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.downloadCount").value(1));
+        mockMvc.perform(get("/api/documents/{id}/file", documentId)
+                        .header("Authorization", bearer(studentToken)))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/documents/{id}", documentId)
+                        .header("Authorization", bearer(instructorToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.downloadCount").value(2));
+        mockMvc.perform(get("/api/documents/{id}/file", studentDocumentId)
+                        .header("Authorization", bearer(studentToken)))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/documents/{id}", studentDocumentId)
+                        .header("Authorization", bearer(studentToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.downloadCount").value(1));
 
@@ -286,6 +352,12 @@ class AuthAndAccessIntegrationTest {
                         .header("Authorization", bearer(instructorToken)))
                 .andExpect(status().isNoContent());
         mockMvc.perform(get("/api/documents").header("Authorization", bearer(instructorToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(0));
+        mockMvc.perform(delete("/api/documents/{id}", studentDocumentId)
+                        .header("Authorization", bearer(studentToken)))
+                .andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/documents").header("Authorization", bearer(studentToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalElements").value(0));
     }

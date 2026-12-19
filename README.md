@@ -91,6 +91,14 @@ Passwords are stored as BCrypt hashes. There is no public self-registration; an 
 
 ## 4. Run the Backend
 
+### One-click Windows launcher
+
+Double-click `run.bat` in `Source Code`. It starts the backend and frontend in separate terminal windows, waits until both are ready, and opens `http://localhost:5173` in the default browser.
+
+The launcher uses the project-local MySQL data directory at `%USERPROFILE%\.courseqa-tools\mysql-data` on port `3307` (`root`, blank password). It starts that project MySQL instance automatically if it is stopped, so the system MySQL80 service on port `3306` is not required. If `course_qa` is missing from the project instance, the launcher loads `database/init.sql` automatically. Use `run.bat -NoBrowser` to skip opening the browser.
+
+### Manual start
+
 From `Source Code/backend`, set environment variables and start Spring Boot:
 
 ### Bash / Git Bash
@@ -174,26 +182,28 @@ The backend allows the dev origin `http://localhost:5173` by default. If you cha
 
 ### Student
 
-- Log in and search all course materials by natural-language question or keywords.
+- Log in and search all READY course materials by natural-language question or keywords, including documents uploaded by instructors, administrators, and other students.
 - Filter by category and choose 5/8/12 passages.
 - See **Standard FAQ answers first**, then cited document passages with highlighted keywords, source title, category, location (`chunk N - p. N`), and relevance score.
 - Explicit empty-result state with a friendly message; the query is still logged.
 - View personal query history with expandable source snapshots, including citations after a document is deleted.
 - Browse active FAQs by category/keyword.
+- Upload PDF, DOCX, TXT, and MD files and manage only their own documents from **My Documents**.
+- View and download READY documents available through search; only the uploader or an administrator can delete a document.
 
 ### Instructor
 
 - View a role-scoped dashboard and navigation.
 - Upload PDF, DOCX, TXT, and MD files with title, category, description, and optional comma-separated tags.
 - Text is extracted, normalized, and chunked (target 900 chars, ~120 overlap, max 1500) into MySQL.
-- View parsing status (`PROCESSING`, `READY`, `FAILED`), chunk count, download count, tags, and failure reason.
-- Download the original file and delete their own documents.
+- View parsing status (`PROCESSING`, `READY`, `FAILED`), chunk count, download count, tags, and failure reason in **My Documents**.
+- Download READY course materials available through search and delete only their own documents.
 - Create/edit/archive/restore their own FAQs, with priority and category.
 
 ### Administrator
 
 - Manage course categories (create/edit/activate/deactivate/delete when unused).
-- Oversee the site-wide document repository using the same upload/filter/download/delete UI with owner visibility.
+- Use **My Documents** for their own uploads and **Site-wide Repository** to oversee and manage every document with owner visibility.
 - Manage users: change roles, enable/disable accounts, with self/last-admin protections.
 - View query analytics: total/unique queries, zero-result rate, average latency, top queries, top cited documents, recent queries.
 - Manage all FAQs and categories.
@@ -202,7 +212,7 @@ The backend allows the dev origin `http://localhost:5173` by default. If you cha
 
 1. Query is trimmed and validated (2–500 chars; `topK` 1–20, default 8).
 2. Active FAQs are matched with normalized exact-first and term-coverage scoring; results rank by score, priority, and recency (top 3).
-3. READY document chunks are searched with `MATCH(chunk_text) AGAINST (? IN NATURAL LANGUAGE MODE)`; category and document status are filtered in SQL.
+3. READY document chunks from every uploader are searched with `MATCH(chunk_text) AGAINST (? IN NATURAL LANGUAGE MODE)`; category and document status are filtered in SQL.
 4. If FULLTEXT returns no rows, an escaped `LIKE` fallback runs; multi-term fallback hits require at least 50% term coverage.
 5. Snippets are extracted around the first match and returned as structured `{text, highlighted}` segments, so the frontend never uses raw HTML.
 6. Query and source snapshots are stored in `query_logs` / `query_log_sources` in a separate transaction; a logging failure does not hide the search result.
@@ -218,7 +228,7 @@ cd "Source Code/backend"
 mvn test
 ```
 
-Covers chunking/page offsets, HTML-safe highlighting, file signatures (including disguised PDF/DOCX), authentication, role permissions, ownership, duplicate upload, FAQ archive rules, category in-use protection, tag filtering, download-count increment, and more. The MySQL end-to-end test is skipped by default via `@EnabledIfEnvironmentVariable`.
+Covers chunking/page offsets, HTML-safe highlighting, file signatures (including disguised PDF/DOCX), authentication, role permissions, student upload and ownership, READY document access, duplicate upload, FAQ archive rules, category in-use protection, tag filtering, download-count increment, and more. The MySQL end-to-end test is skipped by default via `@EnabledIfEnvironmentVariable`.
 
 ### MySQL end-to-end test
 
@@ -235,7 +245,7 @@ export APP_UPLOAD_DIR='uploads'
 mvn -Dtest=MysqlEndToEndTest test
 ```
 
-It verifies FAQ-prioritized hybrid search, FULLTEXT citations, highlighting, empty results, history, student/admin RBAC, ownership, TXT upload, duplicate upload, invalid PDF, blank PDF failure, tags, download count, and cleanup.
+It verifies FAQ-prioritized hybrid search, FULLTEXT citations, highlighting, empty results, history, student/admin RBAC, student upload and ownership, READY document access, TXT upload, duplicate upload, invalid PDF, blank PDF failure, tags, download count, and cleanup.
 
 ### Frontend build
 
@@ -258,14 +268,14 @@ Base URL: `/api`. All endpoints except login/health require `Authorization: Bear
 |---|---|
 | Auth | `POST /auth/login`, `GET /auth/me` |
 | Categories | `GET /categories`, `POST /categories`, `PUT /categories/{id}`, `PATCH /categories/{id}/status`, `DELETE /categories/{id}` |
-| Documents | `GET /documents` (`categoryId`, `status`, `fileType`, `keyword`, `tag`, `page`, `size`), `GET /documents/{id}`, `POST /documents` (multipart: `file`, `title`, `categoryId`, `description?`, `tags?`), `GET /documents/{id}/file`, `DELETE /documents/{id}` |
+| Documents | `GET /documents` (`categoryId`, `status`, `fileType`, `keyword`, `tag`, `mine`, `page`, `size`), `GET /documents/{id}`, `POST /documents` (multipart: `file`, `title`, `categoryId`, `description?`, `tags?`), `GET /documents/{id}/file`, `DELETE /documents/{id}` |
 | FAQs | `GET /faqs`, `GET /faqs/manage`, `POST /faqs`, `PUT /faqs/{id}`, `PATCH /faqs/{id}/status` |
 | Q&A + history | `POST /qa/search`, `GET /qa/history`, `GET /qa/history/{id}` |
 | Admin | `GET /admin/users`, `PATCH /admin/users/{id}/role`, `PATCH /admin/users/{id}/status`, `GET /admin/analytics/queries?from=&to=` |
 
 Errors use a consistent JSON shape: `timestamp`, `status`, `code`, `message`, `path`, `fieldErrors`, `details`.
 
-Roles: `STUDENT`, `INSTRUCTOR`, `ADMIN`. Backend checks role access with `@PreAuthorize` and ownership/business rules in services; frontend route guards are only usability aids.
+Roles: `STUDENT`, `INSTRUCTOR`, `ADMIN`. All authenticated roles may upload documents and list their own uploads (`GET /documents` is ownership-scoped for non-admins; `mine=true` scopes an administrator to their own uploads). READY documents are readable/downloadable for search; deleting a document is restricted to its uploader or an administrator. FAQ management remains `INSTRUCTOR`/`ADMIN`, and category/user/analytics administration remains `ADMIN`. Backend checks role access with `@PreAuthorize` and ownership/business rules in services; frontend route guards are only usability aids.
 
 ---
 

@@ -34,11 +34,12 @@ const routes = [
         meta: { title: 'My Query History' }
       },
       {
-        path: 'instructor/documents',
+        path: 'my-documents',
         name: 'my-documents',
         component: () => import('../views/DocumentsView.vue'),
-        meta: { title: 'My Documents', roles: ['INSTRUCTOR', 'ADMIN'] }
+        meta: { title: 'My Documents', roles: ['STUDENT', 'INSTRUCTOR', 'ADMIN'], ownDocuments: true }
       },
+      { path: 'instructor/documents', redirect: '/my-documents' },
       {
         path: 'instructor/faqs',
         name: 'manage-faqs',

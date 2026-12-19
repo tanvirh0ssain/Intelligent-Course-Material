@@ -30,7 +30,7 @@ import java.nio.charset.StandardCharsets;
 
 @RestController
 @RequestMapping("/api/documents")
-@PreAuthorize("hasAnyRole('INSTRUCTOR', 'ADMIN')")
+@PreAuthorize("hasAnyRole('STUDENT', 'INSTRUCTOR', 'ADMIN')")
 @RequiredArgsConstructor
 public class DocumentController {
 
@@ -44,9 +44,10 @@ public class DocumentController {
             @RequestParam(required = false) FileType fileType,
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) String tag,
+            @RequestParam(defaultValue = "false") boolean mine,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "10") int size) {
-        return documentService.list(principal, categoryId, status, fileType, keyword, tag, page, size);
+        return documentService.list(principal, categoryId, status, fileType, keyword, tag, mine, page, size);
     }
 
     @GetMapping("/{id}")

@@ -3,9 +3,9 @@
     <div class="page-actions">
       <div>
         <p class="muted">
-          {{ isAdminRepository
-            ? 'Oversee every document in the site-wide repository.'
-            : 'Upload course materials and monitor extraction and chunking.' }}
+          {{ isSiteWideRepository
+            ? 'Review and manage every document in the site-wide repository.'
+            : 'Upload and manage your own course materials. Search still covers every READY document.' }}
         </p>
       </div>
       <button class="button button-primary" type="button" @click="openUpload">Upload Document</button>
@@ -69,7 +69,7 @@
               <th>Chunks</th>
               <th>Downloads</th>
               <th>Status</th>
-              <th v-if="isAdminRepository">Owner</th>
+              <th v-if="isSiteWideRepository">Owner</th>
               <th>Uploaded</th>
               <th>Actions</th>
             </tr>
@@ -90,7 +90,7 @@
               <td>{{ doc.chunkCount }}</td>
               <td>{{ doc.downloadCount }}</td>
               <td><StatusBadge :status="doc.status" /></td>
-              <td v-if="isAdminRepository">{{ doc.uploadedByName }}</td>
+              <td v-if="isSiteWideRepository">{{ doc.uploadedByName }}</td>
               <td>{{ formatDate(doc.createdAt) }}</td>
               <td>
                 <div class="row-actions">
@@ -171,7 +171,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { listCategories } from '../api/categories'
 import { deleteDocument, downloadDocument, listDocuments, uploadDocument } from '../api/documents'
@@ -183,7 +183,8 @@ import StatusBadge from '../components/StatusBadge.vue'
 
 const route = useRoute()
 const toast = useToastStore()
-const isAdminRepository = computed(() => Boolean(route.meta.adminRepository))
+const isSiteWideRepository = computed(() => Boolean(route.meta.adminRepository))
+const isOwnDocuments = computed(() => Boolean(route.meta.ownDocuments))
 
 const categories = ref([])
 const documents = ref([])
@@ -224,11 +225,17 @@ onMounted(async () => {
   await load(0)
 })
 
+watch(
+  () => [route.meta.adminRepository, route.meta.ownDocuments],
+  () => load(0)
+)
+
 async function load(targetPage = page.value) {
   loading.value = true
   error.value = ''
   try {
     const params = { page: targetPage, size }
+    if (isOwnDocuments.value) params.mine = true
     if (filters.categoryId) params.categoryId = Number(filters.categoryId)
     if (filters.status) params.status = filters.status
     if (filters.fileType) params.fileType = filters.fileType

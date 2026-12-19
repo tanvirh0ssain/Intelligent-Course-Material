@@ -77,17 +77,15 @@ const navGroups = computed(() => {
       items: [
         { label: 'Search', to: '/search' },
         { label: 'FAQs', to: '/faqs' },
-        { label: 'My History', to: '/history' }
+        { label: 'My History', to: '/history' },
+        { label: 'My Documents', to: '/my-documents' }
       ]
     }
   ]
   if (auth.canManage) {
     groups.push({
-      label: 'Instructor',
-      items: [
-        { label: 'My Documents', to: '/instructor/documents' },
-        { label: 'Manage FAQs', to: '/instructor/faqs' }
-      ]
+      label: 'Content',
+      items: [{ label: 'Manage FAQs', to: '/instructor/faqs' }]
     })
   }
   if (auth.isAdmin) {
@@ -95,7 +93,7 @@ const navGroups = computed(() => {
       label: 'Administration',
       items: [
         { label: 'Categories', to: '/admin/categories' },
-        { label: 'Repository', to: '/admin/documents' },
+        { label: 'Site-wide Repository', to: '/admin/documents' },
         { label: 'Users', to: '/admin/users' },
         { label: 'Analytics', to: '/admin/analytics' }
       ]

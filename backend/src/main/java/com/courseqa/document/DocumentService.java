@@ -59,12 +59,13 @@ public class DocumentService {
 
     @Transactional(readOnly = true)
     public PageResponse<DocumentSummary> list(AuthPrincipal principal, Long categoryId, DocumentStatus status,
-                                               FileType fileType, String keyword, String tag, int page, int size) {
+                                               FileType fileType, String keyword, String tag, boolean mine,
+                                               int page, int size) {
         Pageable pageable = PageUtils.pageable(page, size,
                 Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id")));
         Specification<Document> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
-            if (!principal.isAdmin()) {
+            if (mine || !principal.isAdmin()) {
                 predicates.add(cb.equal(root.get("uploadedBy").get("id"), principal.id()));
             }
             if (categoryId != null) {
@@ -93,14 +94,14 @@ public class DocumentService {
     @Transactional(readOnly = true)
     public DocumentSummary get(AuthPrincipal principal, Long id) {
         Document document = find(id);
-        ensureCanManage(principal, document);
+        ensureCanView(principal, document);
         return toSummary(document);
     }
 
     @Transactional
     public DocumentFile getFile(AuthPrincipal principal, Long id) {
         Document document = find(id);
-        ensureCanManage(principal, document);
+        ensureCanView(principal, document);
         Path path = storage.resolveExisting(document.getFilePath());
         documentRepository.incrementDownloadCount(id);
         return new DocumentFile(path, document.getOriginalFilename(), document.getFileType(), document.getFileSize());
@@ -242,7 +243,7 @@ public class DocumentService {
     @Transactional
     public void delete(AuthPrincipal principal, Long id) {
         Document document = find(id);
-        ensureCanManage(principal, document);
+        ensureCanMutate(principal, document);
         String filePath = document.getFilePath();
         chunkRepository.deleteByDocumentId(id);
         documentRepository.delete(document);
@@ -263,11 +264,24 @@ public class DocumentService {
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", "Document not found."));
     }
 
-    private void ensureCanManage(AuthPrincipal principal, Document document) {
-        if (!principal.isAdmin() && !document.getUploadedBy().getId().equals(principal.id())) {
+    private void ensureCanView(AuthPrincipal principal, Document document) {
+        if (!principal.isAdmin()
+                && !isOwner(principal, document)
+                && document.getStatus() != DocumentStatus.READY) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN",
+                    "You can only view documents you uploaded or READY documents available in search.");
+        }
+    }
+
+    private void ensureCanMutate(AuthPrincipal principal, Document document) {
+        if (!principal.isAdmin() && !isOwner(principal, document)) {
             throw new ApiException(HttpStatus.FORBIDDEN, "FORBIDDEN",
                     "You can only manage documents that you uploaded.");
         }
+    }
+
+    private boolean isOwner(AuthPrincipal principal, Document document) {
+        return document.getUploadedBy().getId().equals(principal.id());
     }
 
     private DocumentSummary toSummary(Document document) {

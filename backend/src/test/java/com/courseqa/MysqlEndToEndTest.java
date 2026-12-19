@@ -40,6 +40,7 @@ class MysqlEndToEndTest {
     @Test
     void fullWorkflowAgainstMysql() throws Exception {
         String studentToken = login("student01", "Student@123");
+        String student2Token = login("student02", "Student@123");
         String adminToken = login("admin01", "Admin@123");
         String instructorToken = login("instructor01", "Instructor@123");
         String instructor2Token = login("instructor02", "Instructor@123");
@@ -90,11 +91,20 @@ class MysqlEndToEndTest {
                 .andExpect(jsonPath("$.totalElements").value(org.hamcrest.Matchers.greaterThanOrEqualTo(2)))
                 .andExpect(jsonPath("$.content[0].sources").isArray());
 
-        // RBAC: student cannot use admin or document management endpoints.
+        // RBAC: student cannot use admin endpoints, and document lists stay ownership-scoped.
         mockMvc.perform(get("/api/admin/users").header("Authorization", bearer(studentToken)))
                 .andExpect(status().isForbidden());
-        mockMvc.perform(get("/api/documents").header("Authorization", bearer(studentToken)))
-                .andExpect(status().isForbidden());
+        MvcResult studentDocuments = mockMvc.perform(get("/api/documents")
+                        .param("size", "100")
+                        .header("Authorization", bearer(studentToken)))
+                .andExpect(status().isOk())
+                .andReturn();
+        for (JsonNode document : objectMapper.readTree(studentDocuments.getResponse().getContentAsString())
+                .get("content")) {
+            assertThat(document.get("uploadedBy").asLong()).isEqualTo(4L);
+        }
+        mockMvc.perform(get("/api/documents/1").header("Authorization", bearer(studentToken)))
+                .andExpect(status().isOk());
 
         // Admin analytics aggregates the seeded and new query logs.
         mockMvc.perform(get("/api/admin/analytics/queries").header("Authorization", bearer(adminToken)))
@@ -103,9 +113,9 @@ class MysqlEndToEndTest {
                 .andExpect(jsonPath("$.topQueries").isArray())
                 .andExpect(jsonPath("$.topDocuments").isArray());
 
-        // Ownership: instructor02 cannot inspect instructor01's seeded document.
+        // Ownership: READY seeded documents are readable, but only the owner/admin can delete them.
         mockMvc.perform(get("/api/documents/1").header("Authorization", bearer(instructor2Token)))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isOk());
         mockMvc.perform(delete("/api/documents/1").header("Authorization", bearer(instructor2Token)))
                 .andExpect(status().isForbidden());
 
@@ -176,6 +186,47 @@ class MysqlEndToEndTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.downloadCount").value(1));
 
+        // Student upload, scoped listing, READY access, and cross-student delete protection.
+        String studentTitle = "Student E2E Upload " + UUID.randomUUID();
+        String studentNotes = "Student end to end upload " + UUID.randomUUID()
+                + " explains AVL rotations and balanced binary search trees.";
+        MockMultipartFile studentFile = new MockMultipartFile("file", "student-e2e-upload.txt",
+                "text/plain", studentNotes.getBytes(StandardCharsets.UTF_8));
+        MvcResult studentUploadResult = mockMvc.perform(multipart("/api/documents")
+                        .file(studentFile)
+                        .param("title", studentTitle)
+                        .param("categoryId", "1")
+                        .param("tags", "Student, E2E")
+                        .header("Authorization", bearer(studentToken)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("READY"))
+                .andExpect(jsonPath("$.uploadedBy").value(4))
+                .andExpect(jsonPath("$.tags").value("student,e2e"))
+                .andReturn();
+        long studentUploadedId = objectMapper.readTree(studentUploadResult.getResponse().getContentAsString())
+                .get("id").asLong();
+
+        mockMvc.perform(get("/api/documents").param("keyword", studentTitle)
+                        .header("Authorization", bearer(studentToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.totalElements").value(1))
+                .andExpect(jsonPath("$.content[0].id").value(studentUploadedId));
+        mockMvc.perform(delete("/api/documents/1").header("Authorization", bearer(studentToken)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/documents/{id}", studentUploadedId)
+                        .header("Authorization", bearer(student2Token)))
+                .andExpect(status().isOk());
+        mockMvc.perform(delete("/api/documents/{id}", studentUploadedId)
+                        .header("Authorization", bearer(student2Token)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/documents/{id}/file", studentUploadedId)
+                        .header("Authorization", bearer(studentToken)))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/documents/{id}", studentUploadedId)
+                        .header("Authorization", bearer(studentToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.downloadCount").value(1));
+
         // Cleanup test rows; seeded data remains.
         mockMvc.perform(delete("/api/documents/{id}", uploadedId)
                         .header("Authorization", bearer(instructorToken)))
@@ -183,8 +234,14 @@ class MysqlEndToEndTest {
         mockMvc.perform(delete("/api/documents/{id}", failedId)
                         .header("Authorization", bearer(instructorToken)))
                 .andExpect(status().isNoContent());
+        mockMvc.perform(delete("/api/documents/{id}", studentUploadedId)
+                        .header("Authorization", bearer(studentToken)))
+                .andExpect(status().isNoContent());
         mockMvc.perform(get("/api/documents/{id}", uploadedId)
                         .header("Authorization", bearer(instructorToken)))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/documents/{id}", studentUploadedId)
+                        .header("Authorization", bearer(studentToken)))
                 .andExpect(status().isNotFound());
     }
 

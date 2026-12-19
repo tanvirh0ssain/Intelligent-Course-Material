@@ -57,7 +57,7 @@
           </tbody>
         </table>
       </div>
-      <EmptyState v-else title="No categories yet" message="Create a category before instructors upload documents." mark="+">
+      <EmptyState v-else title="No categories yet" message="Create a category before documents can be uploaded." mark="+">
         <button class="button button-primary" type="button" @click="openCreate">New Category</button>
       </EmptyState>
     </div>
